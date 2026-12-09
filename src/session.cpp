@@ -245,6 +245,58 @@ bool valid_luhn(const std::string& pan) {
     }
     return sum%10==0;
 }
+bool applies_rb01(const ParsedMessage& request) {
+    const bool supported_request =
+        request.mti == "0100" ||
+        request.mti == "0200";
+
+    return supported_request && request.present[14];
+}
+bool valid_transaction_date(const std::string& de13, int year) {
+    if (de13.size() != 4 || !digits(de13)) return false;
+
+    const int month = std::stoi(de13.substr(0, 2));
+    const int day = std::stoi(de13.substr(2, 2));
+
+    if (month < 1 || month > 12 || day < 1) return false;
+
+    static const int days_per_month[] = {
+        31, 28, 31, 30, 31, 30,
+        31, 31, 30, 31, 30, 31
+    };
+
+    int max_days = days_per_month[month - 1];
+
+    const bool leap_year = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+
+    if (month == 2 && leap_year) max_days = 29;
+
+    return day <= max_days;
+}
+std::string validate_expiration(const ParsedMessage& request, int receipt_year) {
+    if (!request.present[13] || !valid_transaction_date(request.fields[13], receipt_year)) {
+        return "30";
+    }
+
+    if (!request.present[14] || request.fields[14].size() != 4 || !digits(request.fields[14])) {
+        return "30";
+    }
+
+    const int expiration_year = 2000 + std::stoi(request.fields[14].substr(0, 2));
+    const int expiration_month = std::stoi(request.fields[14].substr(2, 2));
+
+    if (expiration_month < 1 || expiration_month > 12) return "30";
+
+    const int transaction_month = std::stoi(request.fields[13].substr(0, 2));
+
+    if (receipt_year > expiration_year ||
+        (receipt_year == expiration_year &&
+         transaction_month > expiration_month)) {
+        return "54";
+    }
+
+    return "";
+}
 std::string decision(const ParsedMessage& request, Database* db) {
     for(int de : {2,4,11,13,37,42})if(!request.present[de])return "30";
     if(!digits(request.fields[4]) || request.fields[4].size()!=12)return "30";
@@ -286,6 +338,10 @@ void Session::start() {
         for(;;) {
             std::string input;
             if(!read_frame(client_.native_handle(),input,idle_timeout))break;
+            const std::time_t received_at = std::time(nullptr); // Capture the UTC year when gateway receives the message
+            std::tm received_utc{};
+            if (gmtime_r(&received_at, &received_utc) == nullptr) { log("Unable to determine UTC receipt year");break;} //Can not get the year
+            const int receipt_year = received_utc.tm_year + 1900;
             auto started=std::chrono::steady_clock::now();
             ParsedMessage request{};
             try {request=parser.parse(input.substr(2));}
@@ -293,8 +349,12 @@ void Session::start() {
                 log(std::string("Malformed ISO payload, session closed: ")+e.what());
                 break;
             }
-            bool local=(request.mti=="0100" || request.mti=="0200");
-            std::string reason=local ? decision(request,database_.get()) : "";
+            //Add RB-01 verification
+            std::string reason;
+            if (applies_rb01(request)) { reason = validate_expiration(request, receipt_year);}
+            // Preserve the existing gateway decision logic.
+            bool local = (request.mti == "0100" || request.mti == "0200");
+            if (reason.empty() && local) { reason = decision(request, database_.get());}
             if(!reason.empty()) {
                 const auto response=make_decline(request,reason);
                 std::string output=framed(parser.compose(response));

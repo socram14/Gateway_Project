@@ -14,9 +14,9 @@ target_compile_definitions(gateway PRIVATE BOOST_ERROR_CODE_HEADER_ONLY)
 target_link_libraries(gateway PRIVATE iso8583_parser Threads::Threads)
 include(CTest)
 if(BUILD_TESTING)
-  add_executable(test_parser tests/test_parser.cpp)
-  target_link_libraries(test_parser PRIVATE iso8583_parser)
-  add_test(NAME parser_complete COMMAND test_parser)
+  add_executable(test_rb01 tests/test_rb01.cpp)
+  target_link_libraries(test_rb01 PRIVATE iso8583_parser)
+  add_test(NAME rb01 COMMAND test_rb01)
 endif()
 
 # Day 4 infrastructure skeleton: intentionally incomplete.
