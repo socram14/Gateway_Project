@@ -257,9 +257,32 @@ std::string decision(const ParsedMessage& request, Database* db) {
     try {
         auto stmt=db->prepare("SELECT 1 FROM authorized_merchants WHERE merchant_ref=:merchant LIMIT 1");
         stmt.bind(":merchant",std::string_view(right_trim(request.fields[42])));
-        return stmt.step() ? "" : "03";
+        if(!stmt.step()) return "03";
     } catch(const std::exception& error) {
         log(std::string("Merchant database error: ")+error.what());
+        return "96";
+    }
+    try {
+        const std::string merchant = right_trim(request.fields[42]);
+        // Check merchant registration
+        auto merchant_stmt=db->prepare("SELECT 1 FROM authorized_merchants ""WHERE merchant_ref=:merchant LIMIT 1");
+        merchant_stmt.bind(":merchant",std::string_view(merchant));
+        if(!merchant_stmt.step())return "03";
+
+        // Check transaction permission
+        if(!request.present[3] || request.fields[3].size()!=6) return "30";
+        const std::string transaction_type = request.mti + request.fields[3].substr(0,2);
+        auto permission_stmt=db->prepare(
+            "SELECT 1 FROM merchant_permissions "
+            "WHERE merchant_ref=:merchant "
+            "AND transaction_type=:transaction_type LIMIT 1");
+
+        permission_stmt.bind(":merchant",std::string_view(merchant));
+        permission_stmt.bind(":transaction_type",std::string_view(transaction_type));
+        return permission_stmt.step() ? "" : "58";
+
+    } catch(const std::exception& error) {
+        log(std::string("Merchant permission database error: ")+error.what());
         return "96";
     }
 }

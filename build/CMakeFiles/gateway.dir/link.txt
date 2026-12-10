@@ -1,0 +1,1 @@
+/usr/bin/c++ -g CMakeFiles/gateway.dir/src/main.cpp.o CMakeFiles/gateway.dir/src/gateway.cpp.o CMakeFiles/gateway.dir/src/session.cpp.o CMakeFiles/gateway.dir/src/logger.cpp.o -o gateway  libiso8583_parser.a libdatabase.a /usr/lib/x86_64-linux-gnu/libsqlite3.so 

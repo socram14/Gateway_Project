@@ -1,0 +1,2 @@
+/usr/bin/ar qc libiso8583_parser.a CMakeFiles/iso8583_parser.dir/src/iso8583_parser.cpp.o
+/usr/bin/ranlib libiso8583_parser.a
